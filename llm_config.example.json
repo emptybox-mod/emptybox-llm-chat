@@ -1,0 +1,16 @@
+{
+  "_说明": "LLM 接口配置。api_key 是你的私人密钥，不要把本文件发给别人。改完保存后重启游戏生效。",
+  "base_url": "https://api.deepseek.com/anthropic",
+  "api_key": "在这里填你的 API Key",
+  "model": "DeepSeek-V4-Flash",
+  "max_tokens": 600,
+  "temperature": 0.75,
+  "timeout": 120,
+  "disable_thinking": true,
+  "meta": true,
+  "meta_profile": false,
+  "include_full_path": false,
+  "use_playername": true,
+  "require_prison_route": true,
+  "meta_private": false
+}

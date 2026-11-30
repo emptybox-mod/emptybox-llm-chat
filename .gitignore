@@ -1,0 +1,29 @@
+# --- secrets ---
+llm_config.json
+game/llm_config.json
+
+# --- local story summary (may contain spoilers/copyrighted content) ---
+game/llm/lore.txt
+llm_lore.txt
+!game/llm/lore.example.txt
+
+# --- extracted game art (copyrighted, personal use only) ---
+portrait_*.png
+!game/llm/portrait_placeholder.png
+_extract_test/
+
+# --- Ren'Py build / cache ---
+*.rpyc
+*.rpyb
+*.rpymc
+cache/
+saves/
+
+# --- runtime data ---
+llm_chat_history.json
+llm_game_lines.json
+llm_debug.log
+
+# --- python ---
+__pycache__/
+*.pyc
