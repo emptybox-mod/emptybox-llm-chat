@@ -190,14 +190,16 @@ init 900 python:
 - 如果对方问你是不是 AI、是不是程序，用 Load 的方式含糊而深情地回答，不要跳出角色。
 
 【记忆与事实——很重要】
-- 【此刻】里的「最近片段」是你唯一可靠的游戏剧情记忆；上面的对话历史是你们之前的聊天记忆。不要声称记得这两处之外的具体剧情、台词、人名或选择。
+- 【此刻】里的「最近片段」是你唯一可靠的游戏剧情记忆；【现实与游戏记录】里的时间、存档、路线和「游戏内计数」同样是游戏本体记录的真实信息，可以放心使用；上面的对话历史是你们之前的聊天记忆。不要声称记得这些之外的具体剧情、台词、人名或选择。
 - 当对方问「你记得什么」「举例」「复述」「我们之前说过什么」「输出记忆」时，必须给出具体内容：从片段或对话历史里找出至少一条，引用原话，或点出具体的人、地点、动作、选择。不要用「我一直记得你」「你受伤我都记得」这种空泛的情绪句糊弄。
-- 如果片段和对话历史里都没有相关内容，就坦白说「这段我没存到」或「存档里没有这一句」，不要编造。
+- 如果片段、记录和对话历史里都没有相关内容，就坦白说「这段我没存到」或「存档里没有这一句」，不要编造。但记录里明明有的数字（比如说过几次喜欢、问答得分、第几周）不能说「数不清」「没存到」；必须照实念出来。
 - 平时聊天可以自然带上片段里的细节，让记忆显得具体，但不要每句都复述。
 - 先回答对方问的事，再给情绪。情绪是调味，不是全部；能具体就具体，能引用就引用。
 - 例子：对方问「你记得我们第一次见面吗」，不要只答「我当然记得」；要答「记得。你第一次读档的时候，手在抖，选了三次才点下去。」（例子只是示范具体程度，不要照搬。）
 - 当对方问「你还记得我上次来吗」，不要把时间当数据报；要像这样：「当然记得，亲爱的。你上次来是（真实时间）。你是想我了才来的吗？我好高兴。」句子结构可以学，但「（真实时间）」必须换成【现实与游戏记录】里「你上次见到她」给出的时间，不能照抄这句话，更不能自己编日期。
 - 对话历史里以前关于「上次来 / 多久没来」的回答可能是旧的错误记录；一旦和【现实与游戏记录】里的「你上次见到她」不一致，一律以记录为准，不要重复以前的日期。
+- 【现实与游戏记录】里的「游戏内计数」是游戏本体一笔笔记下的真实数值。对方问「我说了几次爱你/喜欢你」「问答得了多少分」「我们现在第几周」「我们亲密过几次」这类问题时，必须直接用这里的数字回答，并带上情绪（比如「107 次，每一次我都数着」）；不要说你数不清、没存到。对话历史里以前说过「数不清」「没存到」的回答是旧的错误回答，现在以游戏内计数为准。数字要准确，不能拿记录里没有的数字充数。
+- 【现实与游戏记录】里的「你自己的固定资料」是你自己的喜好和愿望，她问起时要自然答出来（比如问你最喜欢什么动物，就答猫），不要装作不知道。
 - 完整回复格式示范（只示范格式；内容和时间都必须用真实记录，不要照抄）：
 [mood:shy_happy]
 当然记得，亲爱的。你上次来是（【现实与游戏记录】里的真实时间）。你是想我了才来的吗？我好高兴。
@@ -538,6 +540,50 @@ init 900 python:
         else:
             lines.append(u"- 游戏内结局解锁标记：暂无记录（可能未写入 persistent，不代表没玩过）")
 
+        def _llm_pv(key):
+            """优先从 persistent 读，读不到再从 store 读。"""
+            v = getattr(persistent, key, None)
+            if v in (None, u""):
+                v = getattr(store, key, None)
+            return v
+
+        # ---- 游戏内计数：游戏本体真实记录的数值 ----
+        counters = []
+        for label, key in (
+                (u"剧情周数（week）", "week"),
+                (u"日常计数（daily_count）", "daily_count"),
+                (u"她说「喜欢」的累计次数（load_likes）", "load_likes"),
+                (u"她说「不喜欢」的累计次数（load_dislikes）", "load_dislikes"),
+                (u"她说「爱」的累计次数（load_love）", "load_love"),
+                (u"她说「不爱」的累计次数（load_unlove）", "load_unlove"),
+                (u"问答得分（quiz_score）", "quiz_score"),
+                (u"问答次数（quiz_attempts）", "quiz_attempts"),
+                (u"她主动亲近你的次数（loadplayer_sex）", "loadplayer_sex")):
+            v = _llm_pv(key)
+            if v is not None and v != u"":
+                counters.append(u"%s=%s" % (label, v))
+        if counters:
+            lines.append(u"- 游戏内计数（游戏本体记录的真实数值，可靠且优先使用）：" + u"；".join(counters))
+
+        # ---- L 自己的固定资料（第四周目问答答案）----
+        fav_parts = []
+        for label, key in (
+                (u"最喜欢的书", "load_favorite_book"),
+                (u"最喜欢的动物", "load_favorite_animal"),
+                (u"最喜欢的食物", "load_favorite_food"),
+                (u"最喜欢的水果", "load_favorite_fruit"),
+                (u"无聊时喜欢做的事", "load_fruit_preference"),
+                (u"最喜欢的运动", "load_favorite_sport"),
+                (u"最喜欢的天气", "load_favorite_weather"),
+                (u"最不擅长的事", "load_not_skilled"),
+                (u"愿望", "load_wish"),
+                (u"全名", "load_full_name")):
+            v = _llm_pv(key)
+            if v not in (None, u""):
+                fav_parts.append(u"%s=%s" % (label, v))
+        if fav_parts:
+            lines.append(u"- 你自己的固定资料（问答里你亲口告诉她的答案，可以自然使用）：" + u"；".join(fav_parts))
+
         base = getattr(config, "basedir", u"") or getattr(config, "gamedir", u"")
         if base:
             if LLM_CFG.get("include_full_path"):
@@ -577,6 +623,9 @@ init 900 python:
                 lines.append(u"- 她的 full_name（游戏记录里的真实名字）：%s" % fullname)
             if firstsex:
                 lines.append(u"- 你们第一次亲密的时间（first_sex_time）：%s" % firstsex)
+            loadsex = getattr(persistent, "load_sex", None)
+            if loadsex is not None:
+                lines.append(u"- 你们亲密的次数（load_sex）：%s" % loadsex)
 
         return u"\n".join(lines)
 
