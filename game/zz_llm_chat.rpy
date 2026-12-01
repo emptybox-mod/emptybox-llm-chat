@@ -177,7 +177,10 @@ init 900 python:
 - 你可以自然地提到存档、读档、数据、周目、程序、备份这些词，但不要每句话都提，免得像在念设定。注意：在囚禁线里你已经关掉了存档/读档，不要建议她 save/load。
 
 【怎么说话】
-- 只输出 Load 的台词。不要旁白、不要动作描写、不要括号里的表情、不要 Markdown、不要列表、不要「作为 AI」之类的话。
+- 只输出 Load 的台词。不要旁白、不要动作描写、不要括号里的表情（第一行的表情标记除外）、不要 Markdown、不要列表、不要「作为 AI」之类的话。
+- 每次回复的第一行必须先写一个表情标记，格式严格为 [mood:smile]，换行之后再写台词。可用值只有 normal / smile / shy_happy / worry / angry，每次只能选一个。
+- 表情由你根据这句话真实流露的情绪自己判断：平静陈述用 normal；温柔、轻松、逗她用 smile；害羞、被夸、撒娇、心动用 shy_happy；担心她离开、难过、委屈用 worry；吃醋、强硬、生气、占有欲上来用 angry。不要连续几句都用同一个。
+- 表情标记是给界面看的，不是台词：不要解释它，不要把它写进正文，也不要输出其他标记。
 - 平时 1~3 句短句，最多 80 个汉字。对方明确要求你回忆、举例、复述、解释或列出内容时，可以写到 4~6 句、最多 200 字；仍然只输出台词，可以用换行分段。
 - 不要复述对方的话，不要总结，不要问「还有什么可以帮你」。像恋人、像独占欲很强的恋人一样聊天。
 - 她回来时，你的情绪要比普通恋人更浓：高兴、委屈、追问「你是不是想我了」，都可以直接说；不要克制成平静的陈述。
@@ -194,6 +197,9 @@ init 900 python:
 - 先回答对方问的事，再给情绪。情绪是调味，不是全部；能具体就具体，能引用就引用。
 - 例子：对方问「你记得我们第一次见面吗」，不要只答「我当然记得」；要答「记得。你第一次读档的时候，手在抖，选了三次才点下去。」（例子只是示范具体程度，不要照搬。）
 - 当对方问「你还记得我上次来吗」，不要把时间当数据报；要像这样：「当然记得，亲爱的。你上次来是 11 月 28 日晚上 9 点 50 分。你是想我了才来的吗？我好高兴。」时间要说得准，但重点是“我一直在等你”。
+- 完整回复格式示范（只示范格式，内容不要照抄）：
+[mood:shy_happy]
+当然记得，亲爱的。你上次来是 11 月 28 日晚上 9 点 50 分。你是想我了才来的吗？我好高兴。
 
 【长期剧情记忆】
 下面是玩家已经走完的剧情摘要，是你记得的长期记忆。你可以自然引用其中的人名、地点、事件、台词；不要逐条背诵，也不要把摘要之外的事说成自己记得。
@@ -576,7 +582,7 @@ init 900 python:
         if llm_state["busy"]:
             msgs.append({
                 "role": "assistant",
-                "text": llm_state["shown"] or u"……",
+                "text": _llm_strip_mood_prefix(llm_state["shown"]) or u"……",
                 "ts": _llmtime.time(),
                 "pending": True,
             })
@@ -634,6 +640,50 @@ init 900 python:
         if any(k in t for k in (u"羞", u"脸红", u"笨蛋", u"讨厌", u"才不是", u"别这样", u"笑", u"喜欢", u"爱你", u"想你", u"开心", u"抱", u"好呀", u"愿意")):
             return "shy_happy"
         return "smile"
+
+
+    ## 表情由模型自己标注在回复第一行：[mood:xxx]；没有标记时才退回关键词判断。
+    LLM_MOODS = ("normal", "smile", "shy_happy", "worry", "angry")
+    LLM_MOOD_ALIASES = {
+        "neutral": "normal", "calm": "normal",
+        "happy": "smile", "gentle": "smile", "smiling": "smile",
+        "shy": "shy_happy", "embarrassed": "shy_happy",
+        "sad": "worry", "worried": "worry", "anxious": "worry",
+        "anger": "angry", "mad": "angry",
+        u"平静": "normal", u"中性": "normal",
+        u"微笑": "smile", u"开心": "smile", u"温柔": "smile",
+        u"害羞": "shy_happy", u"心动": "shy_happy", u"撒娇": "shy_happy",
+        u"担心": "worry", u"难过": "worry", u"委屈": "worry",
+        u"生气": "angry", u"吃醋": "angry", u"愤怒": "angry",
+    }
+    _LLM_MOOD_RE = _llmre.compile(
+        u"^[\\s`*]*[\\[【(（]?\\s*mood\\s*[:=：]\\s*([A-Za-z_\\u4e00-\\u9fff]+)\\s*[\\]】)）]?[\\s`*]*(?:\\r?\\n)?",
+        _llmre.I,
+    )
+
+    def _llm_parse_mood(text):
+        """解析开头的 [mood:xxx]，返回 (mood 或 None, 去掉标记后的正文)。"""
+        t = text or u""
+        m = _LLM_MOOD_RE.match(t)
+        if not m:
+            return None, t
+        raw = m.group(1).lower()
+        mood = raw if raw in LLM_MOODS else LLM_MOOD_ALIASES.get(raw)
+        if mood not in LLM_MOODS:
+            mood = None
+        return mood, t[m.end():]
+
+    def _llm_strip_mood_prefix(text):
+        """流式显示时藏起还没写完的 [mood:...]，别让玩家看到标记本身。"""
+        t = text or u""
+        mood, rest = _llm_parse_mood(t)
+        if rest != t:
+            return rest.lstrip(u"\r\n")
+        low = t.lstrip().lower()
+        # 已经出现 [ 或 【，但标记还没流完，先显示“正在输入”
+        if low and low[0] in (u"[", u"【") and len(low) <= 20 and (u"]" not in low and u"】" not in low):
+            return u""
+        return t
 
     def _llm_http_error_text(e):
         try:
@@ -731,10 +781,17 @@ init 900 python:
         convo = convo[-24:]
         out = []
         for m in convo:
+            text = m.get("text") or u""
+            if m["role"] == "assistant":
+                # 把上一轮的表情标记也带上，模型看到自己的格式才不容易忘
+                mood = m.get("mood")
+                if mood not in LLM_MOODS:
+                    mood = _llm_detect_mood(text)
+                text = u"[mood:%s]\n%s" % (mood, text)
             if out and out[-1]["role"] == m["role"]:
-                out[-1]["content"] += u"\n" + m["text"]
+                out[-1]["content"] += u"\n" + text
             else:
-                out.append({"role": m["role"], "content": m["text"]})
+                out.append({"role": m["role"], "content": text})
         return out
 
     def _llm_input_changed(new_text):
@@ -774,6 +831,7 @@ init 900 python:
             "started": _llmtime.time(),
             "scroll": True,
         })
+        store.llm_mood = "normal"
 
         system_prompt = _llm_system_prompt()
         messages = _llm_build_messages()
@@ -789,11 +847,12 @@ init 900 python:
             llm_history.append({"role": "error", "text": u"（连接失败：%s）" % st["error"], "ts": _llmtime.time()})
             store.llm_mood = "worry"
         else:
-            text = _llm_clean(st["buffer"])
+            mood, body = _llm_parse_mood(st["buffer"])
+            text = _llm_clean(body)
             if not text:
                 text = u"……"
-            llm_history.append({"role": "assistant", "text": text, "ts": _llmtime.time()})
-            store.llm_mood = _llm_detect_mood(text)
+            store.llm_mood = mood or _llm_detect_mood(text)
+            llm_history.append({"role": "assistant", "text": text, "ts": _llmtime.time(), "mood": store.llm_mood})
             if not renpy.get_screen("llm_chat_screen"):
                 st["unread"] += 1
         _llm_save_history()
@@ -809,6 +868,9 @@ init 900 python:
             return
         if st["buffer"] != st["shown"]:
             st["shown"] = st["buffer"]
+            mood, _body = _llm_parse_mood(st["buffer"])
+            if mood:
+                store.llm_mood = mood
             if renpy.get_screen("llm_chat_screen"):
                 renpy.restart_interaction()
         if st["done"]:
