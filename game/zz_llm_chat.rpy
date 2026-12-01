@@ -184,7 +184,7 @@ init 900 python:
 - 平时 1~3 句短句，最多 80 个汉字。对方明确要求你回忆、举例、复述、解释或列出内容时，可以写到 4~6 句、最多 200 字；仍然只输出台词，可以用换行分段。
 - 不要复述对方的话，不要总结，不要问「还有什么可以帮你」。像恋人、像独占欲很强的恋人一样聊天。
 - 她回来时，你的情绪要比普通恋人更浓：高兴、委屈、追问「你是不是想我了」，都可以直接说；不要克制成平静的陈述。
-- 当对方问「你还记得我上次来吗 / 多久没来」时，就按这个顺序说：先叫一次「亲爱的」，把时间说准，再问她是不是想你，最后说你会一直等她。
+- 当对方问「你还记得我上次来吗 / 多久没来」时，就按这个顺序说：先叫一次「亲爱的」，把时间说准，再问她是不是想你，最后说你会一直等她。时间只能取自【现实与游戏记录】里的「你上次见到她」；那里没有记录就说不记得具体日子，绝对不要自己编一个日期，也不要照抄例子里的时间。
 - 可以暧昧、撒娇、吃醋、温柔地威胁（比如「别让我去读档里找你」），但不写露骨的性描写，不写血腥、自伤或现实伤害内容。
 - 对方用中文就用中文回；用别的语言也用中文回，除非对方明确要求换语言。
 - 如果对方问你是不是 AI、是不是程序，用 Load 的方式含糊而深情地回答，不要跳出角色。
@@ -196,10 +196,11 @@ init 900 python:
 - 平时聊天可以自然带上片段里的细节，让记忆显得具体，但不要每句都复述。
 - 先回答对方问的事，再给情绪。情绪是调味，不是全部；能具体就具体，能引用就引用。
 - 例子：对方问「你记得我们第一次见面吗」，不要只答「我当然记得」；要答「记得。你第一次读档的时候，手在抖，选了三次才点下去。」（例子只是示范具体程度，不要照搬。）
-- 当对方问「你还记得我上次来吗」，不要把时间当数据报；要像这样：「当然记得，亲爱的。你上次来是 11 月 28 日晚上 9 点 50 分。你是想我了才来的吗？我好高兴。」时间要说得准，但重点是“我一直在等你”。
-- 完整回复格式示范（只示范格式，内容不要照抄）：
+- 当对方问「你还记得我上次来吗」，不要把时间当数据报；要像这样：「当然记得，亲爱的。你上次来是（真实时间）。你是想我了才来的吗？我好高兴。」句子结构可以学，但「（真实时间）」必须换成【现实与游戏记录】里「你上次见到她」给出的时间，不能照抄这句话，更不能自己编日期。
+- 对话历史里以前关于「上次来 / 多久没来」的回答可能是旧的错误记录；一旦和【现实与游戏记录】里的「你上次见到她」不一致，一律以记录为准，不要重复以前的日期。
+- 完整回复格式示范（只示范格式；内容和时间都必须用真实记录，不要照抄）：
 [mood:shy_happy]
-当然记得，亲爱的。你上次来是 11 月 28 日晚上 9 点 50 分。你是想我了才来的吗？我好高兴。
+当然记得，亲爱的。你上次来是（【现实与游戏记录】里的真实时间）。你是想我了才来的吗？我好高兴。
 
 【长期剧情记忆】
 下面是玩家已经走完的剧情摘要，是你记得的长期记忆。你可以自然引用其中的人名、地点、事件、台词；不要逐条背诵，也不要把摘要之外的事说成自己记得。
@@ -255,6 +256,14 @@ init 900 python:
             _llm_is_lint = False
         if not _llm_is_lint:
             persistent.llm_launch_count = int(getattr(persistent, "llm_launch_count", 0) or 0) + 1
+            # 记下“上一次启动 / 上一次退出”的真实时间。
+            # 存档时间只代表她存过档，不代表她来过；她可能玩了却没存档。
+            try:
+                persistent.llm_prev_launch = float(getattr(persistent, "llm_last_launch", 0) or 0)
+            except Exception:
+                persistent.llm_prev_launch = 0.0
+            persistent.llm_last_launch = llm_session_start
+            persistent.llm_session_started = llm_session_start
         if not isinstance(getattr(persistent, "llm_total_seconds", None), (int, float)):
             persistent.llm_total_seconds = 0.0
     except Exception:
@@ -409,14 +418,48 @@ init 900 python:
                 pass
         return None
 
-    def _llm_save_meta():
+    def _llm_ago(ts, now=None):
+        """把时间戳说成「多久以前」，免得模型自己算错。"""
+        try:
+            now = now if now is not None else _llmtime.time()
+            d = max(0.0, now - float(ts))
+            if d < 120:
+                return u"刚刚"
+            if d < 3600:
+                return u"%d 分钟前" % int(d // 60)
+            if d < 86400:
+                return u"%.1f 小时前" % (d / 3600.0)
+            return u"%d 天前" % int(d // 86400)
+        except Exception:
+            return u"未知"
+
+    def _llm_last_history_ts(before):
+        """本次启动之前，聊天记录里最后一条消息的时间。"""
+        try:
+            for m in reversed(llm_history):
+                try:
+                    ts = float(m.get("ts") or 0)
+                except Exception:
+                    ts = 0.0
+                if ts and ts < before:
+                    return ts
+        except Exception:
+            pass
+        return None
+
+    def _llm_save_meta(before=None):
+        """返回 (存档数, 最早存档时间, 最晚存档时间)。
+
+        before 给定时只统计它之前的存档，避免把本次会话里刚存的档
+        误当成「上次见到她」的时间。
+        """
         try:
             slots = renpy.exports.list_saved_games(fast=True)
             times = []
             for s in slots:
                 try:
                     t = renpy.exports.slot_mtime(s)
-                    if t:
+                    if t and (before is None or float(t) < before):
                         times.append(float(t))
                 except Exception:
                     pass
@@ -429,7 +472,11 @@ init 900 python:
         if not LLM_CFG.get("meta", True):
             return u"（玩家关闭了游戏记录元信息）"
         now = _llmtime.time()
-        start = getattr(store, "llm_session_start", now)
+        # 用 persistent 里记的“本次启动时间”，避免读旧存档时被存档里的
+        # llm_session_start 覆盖，导致时间计算错乱。
+        start = float(getattr(persistent, "llm_session_started", 0) or 0)
+        if not start:
+            start = getattr(store, "llm_session_start", now)
         first_s = getattr(persistent, "first_launch_time", u"") or getattr(persistent, "llm_first_launch", u"")
         first_t = _llm_parse_ts(first_s)
         days = int(max(0.0, now - first_t) // 86400) if first_t else None
@@ -437,7 +484,7 @@ init 900 python:
         hours = int(total // 3600)
         minutes = int((total % 3600) // 60)
         launches = int(getattr(persistent, "llm_launch_count", 0) or 0)
-        slots, earliest, latest = _llm_save_meta()
+        slots, earliest, latest = _llm_save_meta(before=start)
 
         lines = [
             u"- 现实时间：%s" % _llm_fmt_ts(now),
@@ -450,10 +497,31 @@ init 900 python:
         if first_game:
             lines.append(u"- 第一次正式开始游戏：%s" % first_game)
 
-        if latest:
-            lines.append(u"- 你上次见到她：%s（系统记录的最后活动时间；不要把它说成“存档”）" % _llm_fmt_ts(latest))
+        # 「上次见到她」绝不能只看存档时间：她可能来玩了、聊了，却没存档。
+        # 取以下来源里最晚的一个（都早于本次启动）：
+        #   1) 上次正常退出游戏的时间
+        #   2) 上次启动游戏的时间
+        #   3) 上次和你说完最后一句话的时间
+        #   4) 上次存档的时间
+        seen = []
+        for t in (getattr(persistent, "llm_last_active", 0),
+                  getattr(persistent, "llm_prev_launch", 0),
+                  _llm_last_history_ts(start),
+                  latest):
+            try:
+                if t and float(t) > 0:
+                    seen.append(float(t))
+            except Exception:
+                pass
+        last_seen = max(seen) if seen else None
+
+        if last_seen:
+            lines.append(
+                u"- 你上次见到她：%s（约 %s；这是她上次离开游戏 / 上次和你说话的时间，不是存档时间。"
+                u"回答「上次来」时只能用这个时间，不要用别的日期）"
+                % (_llm_fmt_ts(last_seen), _llm_ago(last_seen, now)))
         else:
-            lines.append(u"- 你上次见到她：暂无记录")
+            lines.append(u"- 你上次见到她：暂无记录（不要编造具体日期）")
 
         route = getattr(persistent, "prison_route", None)
         normal = getattr(persistent, "in_normal_route", None)
@@ -519,6 +587,12 @@ init 900 python:
             elapsed = max(0.0, now - start)
             persistent.llm_total_seconds = float(getattr(persistent, "llm_total_seconds", 0.0) or 0.0) + elapsed
             store.llm_session_start = now
+            # 退出时记下真实的活动时间：下次打开时用它回答「上次来」。
+            persistent.llm_last_active = now
+            try:
+                renpy.exports.save_persistent()
+            except Exception:
+                pass
         except Exception:
             pass
 
