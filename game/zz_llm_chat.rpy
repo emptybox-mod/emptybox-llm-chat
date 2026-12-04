@@ -694,11 +694,66 @@ init 900 python:
 
 
     def _llm_portrait_file():
-        """优先用从游戏提取的立绘；没有就用开源包里自带的占位图。"""
+        """立绘：玩家自己提取的 > 直接从游戏立绘里裁 > 开源包占位图。"""
         p = "llm/portrait_%s.png" % store.llm_mood
         if renpy.loadable(p):
             return p
+        auto = _llm_auto_portrait(store.llm_mood)
+        if auto is not None:
+            return auto
         return "llm/portrait_placeholder.png"
+
+    def _llm_make_auto_portrait():
+        # 不用 Pillow、不用外部脚本：直接从游戏自己的 images.rpa 里读立绘，
+        # 按比例裁出「头部 + 上半身」，缩放成 1000 高的显示对象。
+        # 不往磁盘写任何文件，也不复制游戏素材。
+        # 比例来自 1.0.3 的 2970x5600 立绘（5 个表情的 alpha 包围盒完全一致）。
+        L, T, R, B = 0.1727, 0.0645, 0.8461, 0.4668
+        cache = {}
+
+        def _size(path):
+            # 只读 PNG 文件头拿宽高，避免为了量尺寸把整张 2970x5600 解一遍。
+            try:
+                with renpy.loader.load(path) as f:
+                    head = f.read(33)
+                if head[:8] == b"\x89PNG\r\n\x1a\n":
+                    import struct
+                    return struct.unpack(">II", head[16:24])
+            except Exception:
+                pass
+            try:
+                return renpy.image_size(path)
+            except Exception:
+                return None
+
+        def get(mood):
+            if mood in cache:
+                return cache[mood]
+            rv = None
+            src = "images/chars/load/front/%s.png" % mood
+            if renpy.loadable(src):
+                try:
+                    size = _size(src)
+                    if size:
+                        w, h = int(size[0]), int(size[1])
+                        manip = im.Image(src)
+                        os_ = max(1, int(manip.get_oversample() or 1))
+                        x = int(w * L) // os_
+                        y = int(h * T) // os_
+                        cw = int(w * (R - L)) // os_
+                        ch = int(h * (B - T)) // os_
+                        if cw > 10 and ch > 10:
+                            rv = im.Scale(
+                                im.Crop(manip, (x, y, cw, ch)),
+                                int(round(cw * 1000.0 / ch)), 1000)
+                except Exception:
+                    rv = None
+            cache[mood] = rv
+            return rv
+
+        return get
+
+    _llm_auto_portrait = _llm_make_auto_portrait()
 
     def _llm_visible():
         msgs = list(llm_history[-24:])
